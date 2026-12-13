@@ -1,5 +1,3 @@
-export const SEARCH_PAGE_SIZE = 20;
-
 /**
  * A single search result, as rendered by the search dialog.
  */
@@ -9,9 +7,6 @@ export interface SortedResult<Content = string> {
   type: 'page' | 'heading' | 'text';
   content: Content;
   breadcrumbs?: Content[];
-  highlightedPageTitle?: string;
-  titleOnlyPageKey?: string;
-  headingOnlySectionKey?: string;
 }
 
 export interface PagedResults {

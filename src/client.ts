@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { SEARCH_PAGE_SIZE, type PagedResults, type SortedResult } from './contracts';
+import type { PagedResults, SortedResult } from './contracts';
 
 export interface MeilisearchClientOptions {
   /**
@@ -45,42 +45,31 @@ function buildSearchUrl(query: string, page: number, options: MeilisearchClientO
   return url;
 }
 
-async function fetchJson<T>(url: URL): Promise<T> {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(await res.text());
-  return (await res.json()) as T;
-}
-
 export async function meilisearchSearchPage(
   options: MeilisearchClientOptions,
   query: string,
   page = 1,
 ): Promise<PagedResults> {
-  return fetchJson<PagedResults>(buildSearchUrl(query, page, options));
+  const res = await fetch(buildSearchUrl(query, page, options));
+  if (!res.ok) throw new Error(await res.text());
+
+  return (await res.json()) as PagedResults;
 }
 
 export async function meilisearchFilters({
   filtersRoute = '/api/meilisearch-filters',
 }: MeilisearchFilterOptions = {}): Promise<string[]> {
-  return fetchJson<string[]>(new URL(filtersRoute, window.location.origin));
+  const url = new URL(filtersRoute, window.location.origin);
+
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(await res.text());
+  const result = (await res.json()) as string[];
+
+  return result;
 }
 
-function duplicateKey(result: SortedResult): string | undefined {
-  if (result.titleOnlyPageKey) return `title:${result.titleOnlyPageKey}`;
-  if (result.headingOnlySectionKey) return `heading:${result.headingOnlySectionKey}`;
-}
-
-function mergeSearchResults(current: SortedResult[], incoming: SortedResult[]): SortedResult[] {
-  const seen = new Set(current.map(duplicateKey).filter(Boolean));
-  const merged = [...current];
-  for (const result of incoming) {
-    const key = duplicateKey(result);
-    if (key && seen.has(key)) continue;
-    if (result.type === 'page' && merged.at(-1)?.url === result.url) continue;
-    if (key) seen.add(key);
-    merged.push(result);
-  }
-  return merged;
+function requestKey(query: string, optionsKey: string, page: number): string {
+  return JSON.stringify([query, optionsKey, page]);
 }
 
 function useDebounce<T>(value: T, delayMs = 100): T {
@@ -88,12 +77,15 @@ function useDebounce<T>(value: T, delayMs = 100): T {
 
   useEffect(() => {
     if (delayMs === 0) return;
-    const handler = window.setTimeout(() => setDebouncedValue(value), delayMs);
+    const handler = window.setTimeout(() => {
+      setDebouncedValue(value);
+    }, delayMs);
 
     return () => clearTimeout(handler);
   }, [delayMs, value]);
 
-  return delayMs === 0 ? value : debouncedValue;
+  if (delayMs === 0) return value;
+  return debouncedValue;
 }
 
 /**
@@ -114,7 +106,7 @@ export interface MeilisearchDocsSearch {
 }
 
 /**
- * Equivalent to the `useDocsSearch` hook from `fumadocs-core`
+ * Equivalent to the `useDocsSearch` hook from from `fumadocs-core`
  */
 export function useMeilisearchSearch(
   options: MeilisearchClientOptions,
@@ -142,90 +134,82 @@ export function useMeilisearchSearch(
   const optionsRef = useRef(options);
   optionsRef.current = options;
 
-  const sessionKey = JSON.stringify([debouncedValue, optionsKey]);
-  const sessionRef = useRef<{ key: string; ready: boolean; loadingMore: boolean } | null>(null);
+  const isFirstPageLoadingRef = useRef(false);
+  const isNextPageLoadingRef = useRef(false);
+  const activeKeyRef = useRef<string>('');
 
   useEffect(() => {
-    const session = { key: sessionKey, ready: false, loadingMore: false };
-    sessionRef.current = session;
-    setIsLoadingMore(false);
-    setError(undefined);
-
-    if (!debouncedValue.trim()) {
+    if (debouncedValue.length === 0) {
+      activeKeyRef.current = requestKey('', optionsKey, 1);
+      isFirstPageLoadingRef.current = false;
       setResults('empty');
+      setError(undefined);
       setIsLoading(false);
       setPageInfo({ page: 1, totalPages: 1 });
       return;
     }
 
+    let interrupt = false;
+    const key = requestKey(debouncedValue, optionsKey, 1);
+    activeKeyRef.current = key;
     setIsLoading(true);
+    isFirstPageLoadingRef.current = true;
 
     (async () => {
       try {
-        const firstPage = await meilisearchSearchPage(optionsRef.current, debouncedValue, 1);
+        const firstPage = await meilisearchSearchPage(options, debouncedValue, 1);
         const res: SortedResult[] | 'empty' =
           firstPage.results.length > 0 ? firstPage.results : 'empty';
         const page = { page: firstPage.page, totalPages: firstPage.totalPages };
 
-        if (sessionRef.current !== session) return;
-        session.ready = true;
+        if (interrupt || activeKeyRef.current !== key) return;
         setResults(res);
         setPageInfo(page);
         setError(undefined);
       } catch (err) {
-        if (sessionRef.current === session) setError(err as Error);
+        if (!interrupt && activeKeyRef.current === key) setError(err as Error);
       } finally {
-        if (sessionRef.current === session) setIsLoading(false);
+        if (!interrupt) isFirstPageLoadingRef.current = false;
+        if (!interrupt && activeKeyRef.current === key) setIsLoading(false);
       }
     })();
 
     return () => {
-      if (sessionRef.current === session) sessionRef.current = null;
+      interrupt = true;
     };
-  }, [debouncedValue, sessionKey]);
+  }, [debouncedValue, optionsKey]);
 
   const loadMore = useCallback(() => {
-    const session = sessionRef.current;
     if (
-      !session?.ready ||
-      session.key !== sessionKey ||
-      session.loadingMore ||
-      search !== debouncedValue ||
+      isNextPageLoadingRef.current ||
+      isFirstPageLoadingRef.current ||
+      !debouncedValue ||
       pageInfo.page >= pageInfo.totalPages
     ) {
       return;
     }
 
     const requestedOptions = optionsRef.current;
-    session.loadingMore = true;
+    const key = requestKey(debouncedValue, JSON.stringify(requestedOptions), pageInfo.page + 1);
+    activeKeyRef.current = key;
+
+    isNextPageLoadingRef.current = true;
     setIsLoadingMore(true);
 
-    void (async () => {
-      let merged = results === 'empty' ? [] : results;
-      const initialCount = merged.length;
-      let page = pageInfo.page;
-      try {
-        while (true) {
-          const next = await meilisearchSearchPage(requestedOptions, debouncedValue, page + 1);
-          if (sessionRef.current !== session) return;
-          if (next.page <= page) throw new Error('Search pagination did not advance.');
-          merged = mergeSearchResults(merged, next.results);
-          page = next.page;
-          setResults(merged);
-          setPageInfo({ page, totalPages: next.totalPages });
-          setError(undefined);
-          if (merged.length - initialCount >= SEARCH_PAGE_SIZE || page >= next.totalPages) break;
-        }
-      } catch (err) {
-        if (sessionRef.current === session) setError(err as Error);
-      } finally {
-        if (sessionRef.current === session) {
-          session.loadingMore = false;
-          setIsLoadingMore(false);
-        }
-      }
-    })();
-  }, [debouncedValue, search, sessionKey, pageInfo, results]);
+    void meilisearchSearchPage(requestedOptions, debouncedValue, pageInfo.page + 1)
+      .then((next) => {
+        if (activeKeyRef.current !== key) return;
+        setResults((current) => [...(current !== 'empty' ? current : []), ...next.results]);
+        setPageInfo({ page: next.page, totalPages: next.totalPages });
+      })
+      .catch((err: unknown) => {
+        if (activeKeyRef.current === key) setError(err as Error);
+      })
+      .finally(() => {
+        isNextPageLoadingRef.current = false;
+        setIsLoadingMore(false);
+      });
+  }, [debouncedValue, pageInfo]);
 
   return {
     search,
@@ -237,10 +221,6 @@ export function useMeilisearchSearch(
     },
     loadMore,
     isLoadingMore,
-    hasMore:
-      search === debouncedValue &&
-      sessionRef.current?.key === sessionKey &&
-      sessionRef.current.ready &&
-      pageInfo.page < pageInfo.totalPages,
+    hasMore: pageInfo.page < pageInfo.totalPages,
   };
 }

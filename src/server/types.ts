@@ -13,7 +13,7 @@ export type SearchHit = {
   rawContent: string;
   content: string;
   _formatted?: {
-    pageTitle?: string;
+    rawContent?: string;
     content?: string;
     heading?: string;
   };
@@ -22,6 +22,11 @@ export type SearchHit = {
 export type FacetHit = {
   value: string;
   count: number;
+};
+
+export type ParsedCodeBlock = {
+  lang: string;
+  code: string;
 };
 
 export interface MeilisearchClient {
