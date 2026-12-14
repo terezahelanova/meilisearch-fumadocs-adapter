@@ -32,7 +32,7 @@ export function createMeilisearchAPI(options: MeilisearchOptions): SearchAPI {
     while (true) {
       const response = await index.search(trimmedQuery, {
         filter: createFilter(filterAttribute, selectedFilterValue, language),
-        attributesToHighlight: ['heading', 'rawContent'],
+        attributesToHighlight: ['pageTitle', 'heading', 'content'],
         highlightPreTag: '<mark>',
         highlightPostTag: '</mark>',
         page: currentPage,

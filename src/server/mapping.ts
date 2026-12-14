@@ -21,7 +21,7 @@ export async function mapHitsToSortedResults(
 ): Promise<SortedResult[]> {
   const results: SortedResult[] = [];
   const seenSections = new Set<string>();
-  const seenTitleOnlyPages = new Set<string>();
+  const seenPages = new Set<string>();
   let previousSectionKey: string | undefined;
   let idCounter = 0;
 
@@ -30,13 +30,13 @@ export async function mapHitsToSortedResults(
     const heading = hit.heading ?? '';
     const sectionKey = `${url} ${heading}`;
 
-    const contentMatched = (hit._formatted?.rawContent ?? '').includes('<mark>');
+    const contentMatched = (hit._formatted?.content ?? '').includes('<mark>');
     const headingMatched = (hit._formatted?.heading ?? '').includes('<mark>');
     const titleMatched = (hit._formatted?.pageTitle ?? '').includes('<mark>');
     const titleOnlyMatch = titleMatched && !headingMatched && !contentMatched;
     const pageKey = url.split('#', 1)[0];
 
-    if (titleOnlyMatch && seenTitleOnlyPages.has(pageKey)) {
+    if (titleOnlyMatch && seenPages.has(pageKey)) {
       continue;
     }
 
@@ -55,7 +55,7 @@ export async function mapHitsToSortedResults(
     }
 
     seenSections.add(sectionKey);
-    if (titleOnlyMatch) seenTitleOnlyPages.add(pageKey);
+    seenPages.add(pageKey);
     previousSectionKey = sectionKey;
 
     if (!contentMatched) {
