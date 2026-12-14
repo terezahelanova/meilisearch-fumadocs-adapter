@@ -30,10 +30,7 @@ Each Meilisearch document is expected to have:
 ```ts
 // app/api/meilisearch-search/route.ts
 import { MeiliSearch } from 'meilisearch';
-import {
-  createMeilisearchAPI,
-  createUrlNormalizer,
-} from '@rambutanek/meilisearch-fumadocs-adapter';
+import { createMeilisearchAPI, createUrlNormalizer } from 'meilisearch-fumadocs-adapter';
 
 const client = new MeiliSearch({
   host: process.env.MEILISEARCH_HOST!,
@@ -74,7 +71,7 @@ To power a facet filter dropdown in the UI:
 ```ts
 // app/api/meilisearch-filters/route.ts
 import { MeiliSearch } from 'meilisearch';
-import { fetchFilters } from '@rambutanek/meilisearch-fumadocs-adapter';
+import { fetchFilters } from 'meilisearch-fumadocs-adapter';
 
 export const GET = async (request: Request) => {
   const values = await fetchFilters({
