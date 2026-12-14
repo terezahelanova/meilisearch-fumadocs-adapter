@@ -7,6 +7,7 @@
  * - content: Plain text with the search result
  */
 export type SearchHit = {
+  id: string;
   url: string;
   heading: string;
   pageTitle: string;
@@ -16,6 +17,7 @@ export type SearchHit = {
     rawContent?: string;
     content?: string;
     heading?: string;
+    pageTitle?: string;
   };
 };
 

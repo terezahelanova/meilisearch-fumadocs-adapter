@@ -21,6 +21,7 @@ export async function mapHitsToSortedResults(
 ): Promise<SortedResult[]> {
   const results: SortedResult[] = [];
   const seenSections = new Set<string>();
+  const seenTitleOnlyPages = new Set<string>();
   let previousSectionKey: string | undefined;
   let idCounter = 0;
 
@@ -30,6 +31,14 @@ export async function mapHitsToSortedResults(
     const sectionKey = `${url} ${heading}`;
 
     const contentMatched = (hit._formatted?.rawContent ?? '').includes('<mark>');
+    const headingMatched = (hit._formatted?.heading ?? '').includes('<mark>');
+    const titleMatched = (hit._formatted?.pageTitle ?? '').includes('<mark>');
+    const titleOnlyMatch = titleMatched && !headingMatched && !contentMatched;
+    const pageKey = url.split('#', 1)[0];
+
+    if (titleOnlyMatch && seenTitleOnlyPages.has(pageKey)) {
+      continue;
+    }
 
     if (!contentMatched && seenSections.has(sectionKey)) {
       continue;
@@ -37,7 +46,7 @@ export async function mapHitsToSortedResults(
 
     if (sectionKey !== previousSectionKey) {
       results.push({
-        id: `${url}_${idCounter++}`,
+        id: `page_${hit.id}_${idCounter++}`,
         type: 'page',
         content: await renderHeading(heading, query),
         breadcrumbs: [hit.pageTitle],
@@ -46,6 +55,7 @@ export async function mapHitsToSortedResults(
     }
 
     seenSections.add(sectionKey);
+    if (titleOnlyMatch) seenTitleOnlyPages.add(pageKey);
     previousSectionKey = sectionKey;
 
     if (!contentMatched) {
@@ -58,7 +68,7 @@ export async function mapHitsToSortedResults(
       : await renderContent(hit.rawContent, query);
 
     results.push({
-      id: `${url}_${idCounter++}`,
+      id: `text_${hit.id}_${idCounter++}`,
       type: 'text',
       content,
       url,
@@ -127,20 +137,18 @@ function strongParagraph(text: string): Element {
 }
 
 function createProcessor(strict: boolean) {
-  return (
-    (strict ? remark().use(remarkMdx) : remark())
-      .use(remarkGfm)
-      .use(remarkRehype, {
-        allowDangerousHtml: true,
-        unknownHandler: () => [],
-        handlers: {
-          mdxJsxFlowElement: mdxJsxHandler,
-          mdxJsxTextElement: mdxJsxHandler,
-        },
-      } as RemarkRehypeOptions)
-      .use(rehypeRaw)
-      .use(rehypeSanitize)
-  );
+  return (strict ? remark().use(remarkMdx) : remark())
+    .use(remarkGfm)
+    .use(remarkRehype, {
+      allowDangerousHtml: true,
+      unknownHandler: () => [],
+      handlers: {
+        mdxJsxFlowElement: mdxJsxHandler,
+        mdxJsxTextElement: mdxJsxHandler,
+      },
+    } as RemarkRehypeOptions)
+    .use(rehypeRaw)
+    .use(rehypeSanitize);
 }
 
 async function toHighlightedHast(rawContent: string, query: string): Promise<HastRoot> {
